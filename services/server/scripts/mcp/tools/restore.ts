@@ -7,7 +7,9 @@ const RESTORE_INPUT = {
     namespace: z
         .string()
         .min(1)
-        .describe("Namespace bucket to restore. Server re-indexes every blob in this namespace."),
+        .describe(
+            "Namespace bucket to restore. The server re-indexes up to `limit` blobs per call; restore is incremental and idempotent, so repeat the call until restored=0 to cover the whole namespace."
+        ),
     limit: z
         .number()
         .int()
@@ -32,17 +34,25 @@ export function registerRestoreTool(
 ): void {
     server.tool(
         "memwal_restore",
-        "Recovery tool. Re-index a namespace from Walrus blobs back into the relayer's search index — use when memwal_recall unexpectedly returns nothing even though facts were saved before (e.g. on a new machine, a fresh relayer, or after switching servers). Returns counts only (restored / skipped / total) — does not return memory texts. Call memwal_recall afterwards to query the rebuilt index.",
+        "Recovery tool. Re-index a namespace from Walrus blobs back into the relayer's search index — use when memwal_recall unexpectedly returns nothing even though facts were saved before (e.g. on a new machine, a fresh relayer, or after switching servers). Processes at most `limit` blobs per call (default 10); repeat until restored=0 to fully rebuild a large namespace. Returns counts only (restored / skipped / total) — does not return memory texts. Call memwal_recall afterwards to query the rebuilt index.",
         RESTORE_INPUT,
         wrapTool<{ namespace: string; limit: number }>(async ({ namespace, limit }) => {
             const result = await session.memwal.restore(namespace, limit);
+            // A batch that fills the whole `limit` almost certainly means more
+            // blobs are waiting — say so, or the agent reports a partial
+            // restore as complete.
+            const hint =
+                result.restored >= limit
+                    ? "\n  Hit the per-call limit — call memwal_restore again to continue."
+                    : "";
             return {
                 content: [
                     {
                         type: "text",
                         text:
                             `Restore complete for namespace "${result.namespace}":\n` +
-                            `  total=${result.total}  restored=${result.restored}  skipped=${result.skipped}`,
+                            `  total=${result.total}  restored=${result.restored}  skipped=${result.skipped}` +
+                            hint,
                     },
                 ],
             };
