@@ -50,6 +50,25 @@ Search the user's Walrus Memory for facts relevant to a query. The agent calls t
 | `limit` | integer (1–100) | no | Max memories to return. Default `10`. |
 | `namespace` | string | no | Namespace bucket to search. |
 
+#### Result format
+
+Matches are returned as numbered text lines:
+
+```text
+1. [score=0.686] The retry loop in src/api.js masks timeouts
+2. [score=0.412] User prefers pnpm for package management
+```
+
+`score` is `1 − cosine distance` between the query embedding and the stored
+memory's embedding, printed to three decimals — higher is more relevant. With
+the current embedding model, strong matches typically land around `0.5–0.7`;
+scores near `1.0` are rare even for excellent matches, and scores below
+roughly `0.3` are usually unrelated. Agents (and system prompts) should treat
+low-scoring lines as noise rather than forcing relevance onto them.
+
+When nothing matches, the tool returns the literal line
+`No matching memories found.` instead of an empty list.
+
 ### memwal_analyze
 
 Extract memorable facts from a longer passage of text (preferences, habits, biographical info, constraints) and save each as a separate memory.
